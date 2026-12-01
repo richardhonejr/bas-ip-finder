@@ -73,7 +73,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
   <select id="iface" title="Network adapter plugged into the BAS network"></select>
   <button id="btnRefresh" title="Re-read network adapters (after plugging in a cable or changing an IP)">↻</button>
   <button id="btnStart" class="primary">Start listening</button>
-  <span id="ifaceHint" class="muted" style="font-size:12px;max-width:260px"></span>
+  <span id="ifaceHint" class="muted" style="font-size:12px;max-width:380px"></span>
   <button id="btnStop">Stop</button>
   <div class="status">
     <span><span id="dot" class="dot"></span><b id="stListen">Not listening</b></span>
@@ -191,11 +191,14 @@ const SRC = {arp:'ARP','arp-sweep':'sweep',ip:'traffic',bacnet:'BACnet','bacnet-
 
 let ifaceList = [];
 function ifaceLabel(i){
-  let ip;
-  if(!i.ips.length) ip = 'no IP';
-  else if(i.link_local_only) ip = i.ips[0] + ' (169.254 = no DHCP / unplugged)';
-  else ip = i.ips.filter(x=>!x.startsWith('169.254.')).join(', ');
-  return `${i.description} — ${ip}`;
+  const real = i.ips.filter(x=>!x.startsWith('169.254.'));
+  let txt;
+  if(real.length) txt = real.join(', ');
+  else if(i.static_inactive && i.static_inactive.length) txt = i.static_inactive.join(', ') + ' (static, not active)';
+  else if(i.ips.length) txt = i.ips[0] + ' (169.254 = no DHCP)';
+  else txt = 'no IP';
+  if(i.connected === false) txt += ' · cable unplugged';
+  return `${i.description} — ${txt}`;
 }
 async function loadIfaces(){
   const list = await api('/api/interfaces');
@@ -211,9 +214,17 @@ async function loadIfaces(){
 }
 function ifaceHint(){
   const i = ifaceList.find(x => x.id === $('#iface').value);
-  $('#ifaceHint').textContent = i && i.link_local_only
-    ? 'This adapter has no DHCP address (normal on most BAS networks). Discovery still works.'
-    : i && !i.ips.length ? 'No IP on this adapter. Discovery still works.' : '';
+  let h = '';
+  if(i){
+    const inactive = (i.static_inactive||[]).join(', ');
+    if(i.connected === false) h = inactive
+      ? `Set to ${inactive}, but the cable is unplugged, so Windows isn't using it. Plug in and click ↻.`
+      : 'Cable unplugged. Plug into the BAS network and click ↻.';
+    else if(inactive) h = `Set to ${inactive}, but Windows isn't using it. Another device may already have that IP (Windows drops a duplicate). Discovery still works.`;
+    else if(i.link_local_only) h = 'No DHCP address (normal on most BAS networks). Discovery still works.';
+    else if(!i.ips.length) h = 'No IP on this adapter. Discovery still works.';
+  }
+  $('#ifaceHint').textContent = h;
 }
 
 function filtered(){

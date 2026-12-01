@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from scapy.all import (ARP, BOOTP, DHCP, IP, TCP, UDP, Ether, AsyncSniffer,
                        conf, get_if_addr, get_if_hwaddr)
 
-from . import bacnet
+from . import bacnet, winadapters
 
 log = logging.getLogger("basfinder")
 
@@ -181,6 +181,7 @@ class Engine:
             conf.ifaces.reload()
         except Exception:
             pass
+        win = winadapters.adapter_info()
         out = []
         for iface in conf.ifaces.values():
             try:
@@ -195,7 +196,15 @@ class Engine:
             virtual = any(k in low for k in VIRTUAL_ADAPTER_WORDS)
             wireless = any(k in low for k in ("wi-fi", "wifi", "wireless", "wlan", "802.11"))
             ips = Engine._iface_ipv4s(iface)
+            w = win.get(winadapters.guid_of(iface), {})
+            static_ips = w.get("static_ips") or []
             out.append({
+                "connected": w.get("connected"),
+                "dhcp": w.get("dhcp"),
+                "static_ips": static_ips,
+                "masks": w.get("masks") or [],
+                # Configured static IP that Windows isn't actually using right now
+                "static_inactive": [i for i in static_ips if i not in ips],
                 "id": name,
                 "name": name,
                 "description": desc,
