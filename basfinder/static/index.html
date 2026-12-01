@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BAS IP Finder</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#fff; --ink:#1b1f24; --muted:#636c76; --line:#dde1e6;
+  --accent:#0b6bcb; --accent-ink:#fff; --good:#1a7f37; --warn:#b35900; --bad:#c4282d;
+  --chip:#eef1f4; --bas:#e7f1fb; --row-hover:#f0f4f9; --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#111418; --panel:#1a1e24; --ink:#e6e9ed; --muted:#98a2ad; --line:#2c323a;
+    --accent:#3b8fe6; --chip:#262c34; --bas:#16283b; --row-hover:#212831; --good:#3fb950; --warn:#e3a33b; --bad:#f06a6f;}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+h1{font-size:17px;margin:0 8px 0 0;white-space:nowrap}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 8px}
+select,input,textarea,button{font:inherit;color:inherit}
+select,input[type=text],input[type=number],textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+textarea{width:100%;font-family:var(--mono);font-size:12.5px;resize:vertical}
+button{background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+button.small{padding:2px 8px;font-size:12px}
+main{padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 340px;max-width:1600px;margin:0 auto}
+@media (max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.status{color:var(--muted);font-size:13px;display:flex;gap:14px;flex-wrap:wrap;margin-left:auto}
+.status b{color:var(--ink);font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:6px}
+.dot.on{background:var(--good)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.presets button{font-size:12px;padding:3px 8px}
+.progress{height:6px;background:var(--chip);border-radius:3px;overflow:hidden;margin:8px 0 4px}
+.progress>div{height:100%;background:var(--accent);width:0;transition:width .3s}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.dev{cursor:pointer}
+tr.dev:hover td{background:var(--row-hover)}
+tr.dev.sel td{background:var(--bas)}
+.mono{font-family:var(--mono);font-size:12.5px}
+.ip{font-family:var(--mono);font-weight:600;font-size:13.5px}
+.chip{display:inline-block;background:var(--chip);border-radius:10px;padding:0 7px;font-size:11.5px;margin:1px 2px 1px 0;white-space:nowrap}
+.chip.bas{background:var(--accent);color:var(--accent-ink)}
+.chip.warn{background:var(--warn);color:#fff}
+.chip.good{background:var(--good);color:#fff}
+.muted{color:var(--muted)}
+.tablewrap{overflow-x:auto}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.log{font-family:var(--mono);font-size:11.5px;max-height:260px;overflow:auto;white-space:pre-wrap;color:var(--muted)}
+.log div{padding:1px 0}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0 0 10px;font-size:13px}
+dt{color:var(--muted)} dd{margin:0;word-break:break-word}
+pre.cmd{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:11.5px;white-space:pre-wrap;word-break:break-all;margin:4px 0 10px;position:relative}
+.side{display:flex;flex-direction:column;gap:16px}
+.tabs{display:flex;gap:4px;margin:6px 0}
+.tabs button{font-size:12px;padding:2px 8px}
+.tabs button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.err{color:var(--bad);font-size:13px;margin-top:6px}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
+.help p{margin:6px 0;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>BAS IP Finder</h1>
+  <select id="iface" title="Network adapter plugged into the BAS network"></select>
+  <button id="btnStart" class="primary">Start listening</button>
+  <button id="btnStop">Stop</button>
+  <div class="status">
+    <span><span id="dot" class="dot"></span><b id="stListen">Not listening</b></span>
+    <span>Laptop IP <b id="stIp">–</b></span>
+    <span>Packets <b id="stPk">0</b></span>
+    <span>Devices <b id="stDev">0</b></span>
+  </div>
+</header>
+
+<main>
+  <section class="panel" style="min-width:0">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div class="row">
+        <input type="text" id="q" placeholder="Filter (IP, MAC, vendor, name…)" style="width:240px">
+        <label><input type="checkbox" id="fBas"> BAS gear only</label>
+        <label><input type="checkbox" id="fRouted" checked> Hide IPs behind routers</label>
+      </div>
+      <div class="row">
+        <button id="btnCsv">Export CSV</button>
+        <button id="btnClear">Clear list</button>
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th data-k="ip">IP address</th><th data-k="mac">MAC / vendor</th><th data-k="bac">BACnet</th>
+          <th data-k="name">Name / model</th><th>Ports</th><th>Seen via</th><th data-k="last">Last seen</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div id="empty" class="empty">Pick the adapter plugged into the BAS network and click <b>Start listening</b>.<br>
+        Devices usually start appearing within a minute as they talk on the wire. Then try <b>BACnet Who-Is</b> and an <b>ARP sweep</b>.</div>
+    </div>
+    <div id="dhcpWrap" style="display:none;margin-top:16px">
+      <h2>Devices asking for an IP address (DHCP)</h2>
+      <table><thead><tr><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Old IP it asked for</th><th>Requests</th></tr></thead>
+        <tbody id="dhcpBody"></tbody></table>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="panel" id="detail" style="display:none"></section>
+
+    <section class="panel">
+      <h2>Discover</h2>
+      <div class="row">
+        <button id="btnWhois" class="primary">BACnet Who-Is</button>
+        <label title="Adds DNET 65535 so BACnet routers also forward it onto MS/TP trunks"><input type="checkbox" id="whoGlobal" checked> include MS/TP (global)</label>
+      </div>
+      <div style="margin-top:14px">
+        <div class="row" style="justify-content:space-between"><b style="font-size:13px">ARP sweep</b>
+          <span class="muted" style="font-size:12px">works on any subnet</span></div>
+        <div class="row presets" style="margin:6px 0">
+          <button data-p="seen">Subnets seen so far</button>
+          <button data-p="common">Common defaults</button>
+          <button data-p="192">All 192.168.x.x</button>
+          <button data-p="ll">169.254 (no DHCP)</button>
+        </div>
+        <textarea id="ranges" rows="4" placeholder="One per line: 192.168.1.0/24, 10.0.0.1-254, 172.16.5.10"></textarea>
+        <div class="row" style="margin-top:6px">
+          <label>Rate <input type="number" id="rate" value="300" min="10" max="5000" style="width:76px"> /sec</label>
+          <button id="btnSweep" class="primary">Sweep</button>
+        </div>
+        <div class="muted" id="sweepEst" style="font-size:12px;margin-top:4px"></div>
+      </div>
+      <div id="taskBox" style="display:none;margin-top:12px">
+        <div class="row" style="justify-content:space-between"><b id="taskName" style="font-size:13px"></b><button id="btnCancel" class="small">Cancel</button></div>
+        <div class="progress"><div id="taskBar"></div></div>
+        <div class="muted" id="taskMsg" style="font-size:12px"></div>
+      </div>
+      <div class="err" id="err"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Activity</h2>
+      <div class="log" id="log"></div>
+    </section>
+
+    <section class="panel help">
+      <details>
+        <summary>How it works / tips</summary>
+        <p><b>Listening</b> catches every device that talks: ARP for its gateway, BACnet broadcasts, DHCP requests. Your laptop's IP doesn't matter. Power-cycling a controller makes it announce itself.</p>
+        <p><b>ARP sweep</b> asks "who has 192.168.1.50?" at layer 2, so it works across subnets. It uses RFC 5227 probes (sender 0.0.0.0) that can't corrupt other devices' ARP tables. Keep the rate modest on live building networks.</p>
+        <p><b>Probe</b> (click a device) borrows a verified-free IP next to the device, checks the common BAS ports and reads the BACnet device name/model/firmware. Your laptop's settings aren't changed.</p>
+        <p><b>"Looking for"</b> is who the device keeps ARPing for — almost always its configured gateway, which tells you the subnet it expects.</p>
+        <p>To open its web page you still need an IP on its subnet; click a device for copy-paste commands.</p>
+      </details>
+    </section>
+  </aside>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let state = null, selected = null, sortK = 'ip', sortDir = 1, joinTab = null;
+
+const PRESETS = {
+  common: ["192.168.0.0/24","192.168.1.0/24","192.168.2.0/24","192.168.10.0/24","192.168.100.0/24",
+           "10.0.0.0/24","10.0.1.0/24","10.1.1.0/24","10.10.10.0/24","172.16.0.0/24","172.16.1.0/24"].join("\n"),
+  "192": "192.168.0.0/16",
+  ll: "169.254.0.0/16",
+};
+
+async function api(path, body){
+  const opt = body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function showErr(e){ $('#err').textContent = e ? (e.message || e) : ''; if(e) setTimeout(()=>{$('#err').textContent=''}, 8000); }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ipNum = ip => ip.split('.').reduce((a,b)=>a*256+(+b),0);
+function ago(t){ const s = Math.round(Date.now()/1000 - t); if(s<60) return s+'s ago'; if(s<3600) return Math.floor(s/60)+'m ago'; return Math.floor(s/3600)+'h ago'; }
+const SRC = {arp:'ARP','arp-sweep':'sweep',ip:'traffic',bacnet:'BACnet','bacnet-bbmd':'BBMD fwd',dhcp:'DHCP',probe:'probe'};
+
+async function loadIfaces(){
+  const list = await api('/api/interfaces');
+  const sel = $('#iface'); const cur = sel.value;
+  sel.innerHTML = list.map(i => `<option value="${esc(i.id)}">${esc(i.description)}${i.ip && i.ip!=='0.0.0.0' ? ' — '+esc(i.ip) : ' — no IP'}</option>`).join('');
+  if(cur) sel.value = cur;
+  try { const last = localStorage.getItem('iface'); if(!cur && last && list.some(i=>i.id===last)) sel.value = last; } catch(e){}
+}
+
+function filtered(){
+  const q = $('#q').value.trim().toLowerCase();
+  return state.devices.filter(d => {
+    if($('#fBas').checked && !d.is_bas) return false;
+    if($('#fRouted').checked && d.routed) return false;
+    if(!q) return true;
+    const b = d.bacnet || {};
+    return [d.ip,d.mac,d.vendor,d.hostname,b.instance,b.vendor,b.name,b.model,...d.notes].join(' ').toLowerCase().includes(q);
+  }).sort((a,b) => {
+    let x, y;
+    if(sortK==='ip'){x=ipNum(a.ip);y=ipNum(b.ip);}
+    else if(sortK==='mac'){x=a.vendor+a.mac;y=b.vendor+b.mac;}
+    else if(sortK==='bac'){x=a.bacnet.instance??1e9;y=b.bacnet.instance??1e9;}
+    else if(sortK==='name'){x=a.bacnet.name||a.hostname||'~';y=b.bacnet.name||b.hostname||'~';}
+    else {x=-a.last_seen;y=-b.last_seen;}
+    return (x<y?-1:x>y?1:0)*sortDir;
+  });
+}
+
+function render(){
+  if(!state) return;
+  $('#dot').className = 'dot' + (state.listening ? ' on' : '');
+  $('#stListen').textContent = state.listening ? 'Listening' : 'Not listening';
+  $('#stIp').textContent = state.my_ip || 'none';
+  $('#stPk').textContent = state.packets.toLocaleString();
+  $('#stDev').textContent = state.devices.filter(d=>!d.routed).length;
+
+  const rows = filtered();
+  $('#empty').style.display = rows.length ? 'none' : '';
+  if(state.listening && !rows.length) $('#empty').innerHTML = 'Listening… nothing yet. Try <b>BACnet Who-Is</b> or an <b>ARP sweep</b>, or power-cycle the controller.';
+  $('#tbody').innerHTML = rows.map(d => {
+    const b = d.bacnet || {};
+    const chips = [];
+    if(d.is_bas) chips.push('<span class="chip bas">BAS</span>');
+    if(d.link_local) chips.push('<span class="chip warn" title="Device fell back to 169.254 - DHCP failed">link-local</span>');
+    if(d.duplicate_macs.length) chips.push('<span class="chip warn">DUPLICATE IP?</span>');
+    d.notes.filter(n=>n!=='gratuitous').forEach(n => chips.push(`<span class="chip">${esc(n)}</span>`));
+    if(d.routed) chips.push('<span class="chip" title="Seen in traffic through a router; real device is elsewhere">behind router</span>');
+    const ports = Object.entries(d.ports).map(([p,n]) => `<span class="chip good" title="${esc(n)}">${p}</span>`).join('');
+    const lf = d.looking_for.length ? `<div class="muted" style="font-size:12px">looking for ${d.looking_for.map(esc).join(', ')}</div>` : '';
+    const behind = d.bacnet_behind.length ? `<div class="muted" style="font-size:12px">+${d.bacnet_behind.length} MS/TP device(s) behind</div>` : '';
+    return `<tr class="dev ${selected===d.ip?'sel':''}" data-ip="${esc(d.ip)}">
+      <td><div class="ip">${esc(d.ip)}</div>${chips.join('')}${lf}</td>
+      <td><div class="mono">${esc(d.mac)}</div><div class="muted">${esc(d.vendor || 'unknown vendor')}</div></td>
+      <td>${b.instance!==undefined ? `<div class="mono">#${b.instance}</div><div class="muted">${esc(b.vendor)}</div>` : '<span class="muted">–</span>'}${behind}</td>
+      <td>${esc(b.name || d.hostname || '')}<div class="muted">${esc(b.model||'')}</div></td>
+      <td>${ports || (d.probe && d.probe.time ? '<span class="muted">none</span>' : '<span class="muted">–</span>')}</td>
+      <td>${d.sources.map(s=>`<span class="chip">${esc(SRC[s]||s)}</span>`).join('')}</td>
+      <td class="muted" style="white-space:nowrap">${ago(d.last_seen)}</td></tr>`;
+  }).join('');
+
+  $('#dhcpWrap').style.display = state.dhcp_clients.length ? '' : 'none';
+  $('#dhcpBody').innerHTML = state.dhcp_clients.map(c => `<tr><td class="mono">${esc(c.mac)}</td><td>${esc(c.vendor)}</td><td>${esc(c.hostname)}</td><td class="mono">${esc(c.requested_ip||'')}</td><td>${c.count}</td></tr>`).join('');
+
+  const t = state.task;
+  $('#taskBox').style.display = (t.running || t.message) ? '' : 'none';
+  $('#taskName').textContent = t.name + (t.running ? '…' : '');
+  $('#taskBar').style.width = (t.total ? Math.min(100, 100*t.progress/t.total) : 0) + '%';
+  $('#taskMsg').textContent = t.running && t.total>10 ? `${t.progress.toLocaleString()} / ${t.total.toLocaleString()}` + (t.message? ' — '+t.message:'') : t.message;
+  $('#btnCancel').style.display = t.running ? '' : 'none';
+  ['#btnSweep','#btnWhois'].forEach(s => $(s).disabled = t.running || !state.listening);
+
+  $('#log').innerHTML = state.events.slice().reverse().map(e => `<div>${new Date(e.t*1000).toLocaleTimeString()}  ${esc(e.msg)}</div>`).join('');
+  renderDetail();
+}
+
+async function renderDetail(){
+  const box = $('#detail');
+  const d = state.devices.find(x => x.ip === selected);
+  if(!d){ box.style.display='none'; return; }
+  box.style.display = '';
+  const b = d.bacnet || {}, p = d.probe || {};
+  const kv = (k,v) => v!==undefined && v!=='' && v!==null ? `<dt>${k}</dt><dd>${v}</dd>` : '';
+  const suggest = p.borrowed_ip || '';
+  const running = state.task.running && state.task.name === 'Probe '+d.ip;
+  const key = JSON.stringify([{...d, last_seen:0}, joinTab, running, state.task.running]);
+  if(box.dataset.key === key) return;  // nothing changed
+  box.dataset.key = key;
+  let join = '';
+  if(suggest){
+    const j = await api(`/api/join?ip=${encodeURIComponent(suggest)}`);
+    const plat = joinTab || (state.platform.startsWith('win') ? 'windows' : state.platform==='darwin' ? 'macos' : 'linux');
+    const lines = plat==='windows' ? [...j.windows, '', ...j.windows_add] : j[plat];
+    join = `<h2 style="margin-top:12px">Get on its subnet</h2>
+      <div class="muted" style="font-size:12px">${esc(suggest)} was verified free during the probe. Run as admin:</div>
+      <div class="tabs">${['windows','macos','linux'].map(t=>`<button data-tab="${t}" class="${t===plat?'on':''}">${t}</button>`).join('')}</div>
+      <pre class="cmd">${esc(lines.join('\n'))}</pre>
+      <div class="row">${Object.keys(d.ports).filter(x=>['80','443','8080','8443'].includes(x)).map(x =>
+        `<a href="${x==='443'||x==='8443'?'https':'http'}://${d.ip}${['80','443'].includes(x)?'':':'+x}/" target="_blank"><button class="small">Open ${x==='443'||x==='8443'?'https':'http'}://${esc(d.ip)}${['80','443'].includes(x)?'':':'+x}</button></a>`).join('')}</div>`;
+  } else {
+    join = `<p class="muted" style="font-size:12.5px">Run a probe to check ports, read BACnet details and get a verified-free IP you can give your laptop on this subnet.</p>`;
+  }
+  box.innerHTML = `
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Device</h2><button class="small" id="closeDet">✕</button></div>
+    <div class="ip" style="font-size:20px;margin:4px 0 8px">${esc(d.ip)}</div>
+    <dl>
+      ${kv('MAC', `<span class="mono">${esc(d.mac)}</span>`)}
+      ${kv('Vendor', esc(d.vendor))}
+      ${kv('Hostname', esc(d.hostname))}
+      ${kv('Looking for', d.looking_for.length ? esc(d.looking_for.join(', ')) + ' <span class="muted">(probably its gateway)</span>' : '')}
+      ${kv('Duplicate MACs', d.duplicate_macs.length ? `<span style="color:var(--bad)">${esc(d.duplicate_macs.join(', '))}</span>` : '')}
+      ${kv('BACnet instance', b.instance)}
+      ${kv('BACnet vendor', esc(b.vendor))}
+      ${kv('BACnet port', b.port && b.port!==47808 ? b.port : '')}
+      ${kv('Name', esc(b.name))}
+      ${kv('Model', esc(b.model))}
+      ${kv('Vendor name', esc(b.vendor_name))}
+      ${kv('Firmware', esc(b.firmware))}
+      ${kv('App version', esc(b.app_version))}
+      ${kv('Location', esc(b.location))}
+      ${kv('Description', esc(b.description))}
+      ${kv('Open ports', Object.entries(d.ports).map(([k,v])=>`${k} ${esc(v)}`).join('<br>') || (p.time ? (p.tcp_responded ? 'none of the usual' : 'no TCP response') : ''))}
+      ${kv('Alive at probe', p.time ? (p.alive ? 'yes' : '<span style="color:var(--bad)">no ARP reply</span>') : '')}
+      ${kv('First seen', new Date(d.first_seen*1000).toLocaleString())}
+    </dl>
+    ${d.bacnet_behind.length ? `<h2>MS/TP devices behind this router</h2><table><tr><th>Net</th><th>MAC</th><th>Instance</th><th>Vendor</th></tr>${d.bacnet_behind.map(m=>`<tr><td>${m.network}</td><td class="mono">${esc(m.mac)}</td><td>${m.instance}</td><td>${esc(m.vendor)}</td></tr>`).join('')}</table>` : ''}
+    <button id="btnProbe" class="primary" ${running||state.task.running||!d.mac.includes(':')?'disabled':''}>${running ? 'Probing…' : p.time ? 'Probe again' : 'Probe this device'}</button>
+    ${p.error ? `<div class="err">${esc(p.error)}</div>` : ''}
+    ${join}`;
+  $('#closeDet').onclick = () => { selected = null; render(); };
+  $('#btnProbe').onclick = () => api('/api/probe', {ip:d.ip}).then(poll).catch(showErr);
+  box.querySelectorAll('[data-tab]').forEach(btn => btn.onclick = () => { joinTab = btn.dataset.tab; box.dataset.key=''; renderDetail(); });
+}
+
+async function poll(){
+  try { state = await api('/api/state'); render(); } catch(e) {}
+}
+
+function estimate(){
+  const lines = $('#ranges').value.split(/[\n,\s]+/).filter(Boolean);
+  let n = 0;
+  for(const l of lines){
+    const m = l.match(/\/(\d+)$/);
+    if(m) n += Math.max(1, 2**(32-+m[1]) - 2);
+    else if(l.includes('-')){ const [a,b] = l.split('-'); n += b.includes('.') ? ipNum(b)-ipNum(a)+1 : (+b) - (+a.split('.')[3]) + 1; }
+    else n += 1;
+  }
+  const rate = +$('#rate').value || 300;
+  const s = Math.ceil(n/rate);
+  $('#sweepEst').textContent = n ? `${n.toLocaleString()} addresses ≈ ${s<120 ? s+' s' : Math.round(s/60)+' min'}` : '';
+}
+
+// events
+$('#btnStart').onclick = async () => {
+  try { await api('/api/start', {iface: $('#iface').value}); try{localStorage.setItem('iface',$('#iface').value)}catch(e){} poll(); } catch(e){ showErr(e); }
+};
+$('#btnStop').onclick = () => api('/api/stop', {}).then(poll).catch(showErr);
+$('#btnClear').onclick = () => { if(confirm('Clear the device list?')) api('/api/clear', {}).then(poll); };
+$('#btnCsv').onclick = () => { location.href = '/api/export.csv'; };
+$('#btnWhois').onclick = () => api('/api/whois', {global: $('#whoGlobal').checked}).then(poll).catch(showErr);
+$('#btnSweep').onclick = () => api('/api/sweep', {ranges: $('#ranges').value, rate: +$('#rate').value}).then(poll).catch(showErr);
+$('#btnCancel').onclick = () => api('/api/cancel', {}).then(poll);
+document.querySelectorAll('.presets button').forEach(b => b.onclick = async () => {
+  if(b.dataset.p === 'seen'){
+    const s = await api('/api/subnets');
+    $('#ranges').value = s.join('\n');
+    if(!s.length) showErr('No subnets seen yet - listen for a bit or use a preset');
+  } else $('#ranges').value = PRESETS[b.dataset.p];
+  estimate();
+});
+$('#ranges').oninput = estimate; $('#rate').oninput = estimate;
+['#q','#fBas','#fRouted'].forEach(s => $(s).addEventListener('input', render));
+$('#tbody').onclick = e => { const tr = e.target.closest('tr.dev'); if(tr){ selected = tr.dataset.ip; render(); } };
+document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => { sortDir = sortK===th.dataset.k ? -sortDir : 1; sortK = th.dataset.k; render(); });
+
+loadIfaces().catch(showErr);
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

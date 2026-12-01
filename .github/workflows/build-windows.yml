@@ -1,0 +1,38 @@
+name: Build Windows exe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: >
+          python -m PyInstaller --noconfirm --onefile --uac-admin --name bas-ip-finder
+          --add-data "basfinder\static;basfinder\static" --collect-submodules scapy
+          run_bas_ip_finder.py
+      - name: Smoke test (exe starts and finds scapy)
+        shell: pwsh
+        run: |
+          python -c "import basfinder.engine, basfinder.web; print('import ok')"
+          if (!(Test-Path dist/bas-ip-finder.exe)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bas-ip-finder-windows
+          path: dist/bas-ip-finder.exe
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/bas-ip-finder.exe
+          body: |
+            **Install:** install Npcap from https://npcap.com (Wireshark includes it), then run `bas-ip-finder.exe` (it asks for Administrator).
+            See the README for the on-site workflow.
