@@ -71,7 +71,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 <header>
   <h1>BAS IP Finder</h1>
   <select id="iface" title="Network adapter plugged into the BAS network"></select>
+  <button id="btnRefresh" title="Re-read network adapters (after plugging in a cable or changing an IP)">↻</button>
   <button id="btnStart" class="primary">Start listening</button>
+  <span id="ifaceHint" class="muted" style="font-size:12px;max-width:260px"></span>
   <button id="btnStop">Stop</button>
   <div class="status">
     <span><span id="dot" class="dot"></span><b id="stListen">Not listening</b></span>
@@ -187,12 +189,31 @@ const ipNum = ip => ip.split('.').reduce((a,b)=>a*256+(+b),0);
 function ago(t){ const s = Math.round(Date.now()/1000 - t); if(s<60) return s+'s ago'; if(s<3600) return Math.floor(s/60)+'m ago'; return Math.floor(s/3600)+'h ago'; }
 const SRC = {arp:'ARP','arp-sweep':'sweep',ip:'traffic',bacnet:'BACnet','bacnet-bbmd':'BBMD fwd',dhcp:'DHCP',probe:'probe'};
 
+let ifaceList = [];
+function ifaceLabel(i){
+  let ip;
+  if(!i.ips.length) ip = 'no IP';
+  else if(i.link_local_only) ip = i.ips[0] + ' (169.254 = no DHCP / unplugged)';
+  else ip = i.ips.filter(x=>!x.startsWith('169.254.')).join(', ');
+  return `${i.description} — ${ip}`;
+}
 async function loadIfaces(){
   const list = await api('/api/interfaces');
+  ifaceList = list;
   const sel = $('#iface'); const cur = sel.value;
-  sel.innerHTML = list.map(i => `<option value="${esc(i.id)}">${esc(i.description)}${i.ip && i.ip!=='0.0.0.0' ? ' — '+esc(i.ip) : ' — no IP'}</option>`).join('');
-  if(cur) sel.value = cur;
-  try { const last = localStorage.getItem('iface'); if(!cur && last && list.some(i=>i.id===last)) sel.value = last; } catch(e){}
+  const opt = i => `<option value="${esc(i.id)}">${esc(ifaceLabel(i))}</option>`;
+  const real = list.filter(i=>!i.virtual), virt = list.filter(i=>i.virtual);
+  sel.innerHTML = `<optgroup label="Network adapters">${real.map(opt).join('')}</optgroup>` +
+    (virt.length ? `<optgroup label="Virtual / VPN / Bluetooth (rarely the right one)">${virt.map(opt).join('')}</optgroup>` : '');
+  if(cur && list.some(i=>i.id===cur)) sel.value = cur;
+  else { try { const last = localStorage.getItem('iface'); if(last && list.some(i=>i.id===last)) sel.value = last; } catch(e){} }
+  ifaceHint();
+}
+function ifaceHint(){
+  const i = ifaceList.find(x => x.id === $('#iface').value);
+  $('#ifaceHint').textContent = i && i.link_local_only
+    ? 'This adapter has no DHCP address (normal on most BAS networks). Discovery still works.'
+    : i && !i.ips.length ? 'No IP on this adapter. Discovery still works.' : '';
 }
 
 function filtered(){
@@ -341,6 +362,8 @@ function estimate(){
 $('#btnStart').onclick = async () => {
   try { await api('/api/start', {iface: $('#iface').value}); try{localStorage.setItem('iface',$('#iface').value)}catch(e){} poll(); } catch(e){ showErr(e); }
 };
+$('#btnRefresh').onclick = () => loadIfaces().catch(showErr);
+$('#iface').onchange = ifaceHint;
 $('#btnStop').onclick = () => api('/api/stop', {}).then(poll).catch(showErr);
 $('#btnClear').onclick = () => { if(confirm('Clear the device list?')) api('/api/clear', {}).then(poll); };
 $('#btnCsv').onclick = () => { location.href = '/api/export.csv'; };

@@ -48,6 +48,14 @@ PORTS = {
     1628: "LonWorks/IP", 44818: "EtherNet/IP", 102: "S7/ISO-TSAP",
 }
 
+# Adapters that are almost never the one plugged into a BAS network.
+VIRTUAL_ADAPTER_WORDS = [
+    "bluetooth", "virtual", "wi-fi direct", "tap-windows", "tap-", "vpn", "hyper-v",
+    "vmware", "virtualbox", "loopback", "wan miniport", "teredo", "isatap",
+    "npcap", "wintun", "tailscale", "zerotier", "docker", "vethernet", "pseudo",
+    "fortinet", "cisco anyconnect", "globalprotect", "pangp",
+]
+
 # Words in the OUI vendor name that suggest building-automation gear.
 BAS_KEYWORDS = [
     "tridium", "honeywell", "johnson", "siemens", "schneider", "distech",
@@ -153,24 +161,53 @@ class Engine:
 
     # ------------------------------------------------------------ interfaces
     @staticmethod
+    def _iface_ipv4s(iface):
+        """All IPv4 addresses on an adapter, real ones first and 169.254 last."""
+        ips = []
+        try:
+            ips = list((getattr(iface, "ips", None) or {}).get(4, []))
+        except Exception:
+            pass
+        if not ips and getattr(iface, "ip", None):
+            ips = [iface.ip]
+        ips = [i for i in dict.fromkeys(ips) if i and i != "0.0.0.0"]
+        return sorted(ips, key=lambda i: i.startswith("169.254."))
+
+    @staticmethod
     def list_interfaces():
+        # Re-read adapters every time so a cable plugged in (or an IP changed)
+        # after the app started shows up.
+        try:
+            conf.ifaces.reload()
+        except Exception:
+            pass
         out = []
         for iface in conf.ifaces.values():
             try:
                 mac = iface.mac or ""
-                ip = iface.ip or ""
             except Exception:
-                mac, ip = "", ""
+                mac = ""
             name = str(iface.name)
             if not mac or mac == "00:00:00:00:00:00" or name == "lo":
                 continue
+            desc = getattr(iface, "description", "") or name
+            low = (desc + " " + name).lower()
+            virtual = any(k in low for k in VIRTUAL_ADAPTER_WORDS)
+            wireless = any(k in low for k in ("wi-fi", "wifi", "wireless", "wlan", "802.11"))
+            ips = Engine._iface_ipv4s(iface)
             out.append({
                 "id": name,
                 "name": name,
-                "description": getattr(iface, "description", "") or name,
+                "description": desc,
                 "mac": mac,
-                "ip": ip,
+                "ip": ips[0] if ips else "",
+                "ips": ips,
+                "link_local_only": bool(ips) and all(i.startswith("169.254.") for i in ips),
+                "virtual": virtual,
+                "wireless": wireless,
             })
+        # Wired physical adapters first, then wireless, then virtual ones.
+        out.sort(key=lambda i: (i["virtual"], i["wireless"], i["description"].lower()))
         return out
 
     def log_event(self, msg):
@@ -184,11 +221,18 @@ class Engine:
         self.stop()
         self.iface = iface
         self.my_mac = get_if_hwaddr(iface).lower()
+        self.my_ip = None
         try:
-            ip = get_if_addr(iface)
-            self.my_ip = ip if ip and ip != "0.0.0.0" else None
+            ips = self._iface_ipv4s(conf.ifaces.dev_from_name(iface))
+            self.my_ip = ips[0] if ips else None
         except Exception:
-            self.my_ip = None
+            pass
+        if not self.my_ip:
+            try:
+                ip = get_if_addr(iface)
+                self.my_ip = ip if ip and ip != "0.0.0.0" else None
+            except Exception:
+                pass
         self.sock = conf.L2socket(iface=iface)
         # A BPF filter needs libpcap/Npcap; without it we filter in Python instead.
         bpf = "arp or ip" if conf.use_pcap else None
